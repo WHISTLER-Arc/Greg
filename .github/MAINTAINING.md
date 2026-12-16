@@ -15,7 +15,8 @@ user follows an instruction that has not been true for three releases.
 
 | Surface | Covers | Goes stale when |
 |---|---|---|
-| `README.md` | Behaviour, settings, install, recipes | A setting moves, or an install path changes |
+| `README.md` | Deciding, installing, setting up, and what he does | A setting moves, or an install path changes |
+| `docs/voice.md`, `docs/automations.md` | The long versions: Piper, voices, the event payload, recipes | A service or event payload changes, and nobody thinks to look outside the README |
 | `CHANGELOG.md` | Every user-visible change | Always. It is the easiest one to skip |
 | `custom_components/greg/strings.json` | Labels and help text in the config flow | A setting is added or its meaning shifts |
 | `custom_components/greg/translations/en.json` | The same, and must match `strings.json` exactly | Someone edits one and not the other |

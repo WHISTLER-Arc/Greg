@@ -2,8 +2,6 @@
 
 **A Home Assistant integration that gives your coffee table feelings. Mostly bad ones.**
 
-Not sure yet? **[Try Greg in your browser](https://whistler-arc.github.io/greg-demo/)** before you install him. Poke the table, hear him complain, and have a go at his panel.
-
 [![Downloads](https://img.shields.io/github/downloads/WHISTLER-Arc/Greg/total?label=&color=555&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCI%2BPHBhdGggZmlsbD0iI2ZmZiIgZD0iTTEyIDJ2MTAuMmwzLjYtMy42TDE3IDEwbC01IDUtNS01IDEuNC0xLjRMMTIgMTIuMlYyek00IDE5aDE2djNINHoiLz48L3N2Zz4K)](https://github.com/WHISTLER-Arc/Greg/releases)
 
 ---
@@ -137,66 +135,14 @@ Filtering happens before anything is counted, so a bouncy sensor does not inflat
 
 ## Giving Greg the right voice
 
-Greg will talk through any TTS engine, but he was *written* for one voice in particular. If you want the full effect, that slow, defeated delivery, run him through **Piper** with the **English (GB) "Alan"** voice. Google Translate TTS is a perfectly fine default to get going. Alan is what makes Greg actually sound like Greg.
+Greg talks through whatever text-to-speech engine you point him at, and he will sound like a satnav if you let him. The voice is most of his character.
 
-### Installing Piper in Home Assistant
+[Piper](https://github.com/rhasspy/piper) is the one worth having: it runs locally, it is free, and `en_GB-alan-low` is the voice he was written for. Install it as a Home Assistant add-on, then pick it as Greg's engine during setup. Each language he speaks gets its own voice field, because a voice belongs to a language and handing an English voice some Dutch text produces an English speaker reading Dutch letters aloud.
 
-Piper is a fast text-to-speech engine that runs fully local on your own hardware. No cloud account, and nobody bills you per character, which suits a table with no income.
-
-1. Go to **Settings → Add-ons → Add-on Store**.
-2. Search for **Piper** and click it. (If it isn't listed, the **Wyoming** integration and the official add-on repo ship with HA by default. Just make sure **Advanced Mode** is on in your user profile.)
-3. Click **Install**, then **Start**. Turn on **Start on boot** and **Watchdog**.
-4. Go to **Settings → Devices & Services**. HA should auto-discover the Piper Wyoming service, so click **Configure** to add it. If it doesn't show up, add the **Wyoming Protocol** integration manually and point it at `localhost:10200`.
-5. Piper now appears as a `tts.*` entity. You'll pick it as Greg's TTS engine in the next step.
-
-### Telling Greg which voice to use
-
-Greg has his own voice fields in advanced settings, **one per language he speaks**. Put the exact voice name in each and he asks for that voice on every line in that language.
-
-Do this rather than changing Piper's default. The add-on has a single **Voice** setting that applies to everything on your system, so pointing it at Alan means your voice assistant starts drawling like a depressed table too, which is funny exactly once. It also cannot switch per line, so it is no use at all once Greg speaks more than one language.
-
-1. Open **Settings → Devices & Services → Greg → Configure**
-2. Set **Text-to-speech engine** to your Piper entity
-3. Tick **Show advanced settings**
-4. Fill in the voice for each language you use
-
-| Field | For the full effect |
-|---|---|
-| **Voice for English** | `en_GB-alan-medium` |
-| **Voice for Nederlands** | `nl_NL-pim-medium` |
-| **Voice for Português (Portugal)** | `pt_PT-tugão-medium` |
-
-Copy the names from your engine's own voice list. They are matched character for character, so get the accents right. As of v1.7 Greg is forgiving about exactly that: a name that matches apart from its accents or its capitals is corrected to the engine's own spelling, so `pt_PT-tugao-medium` reaches `pt_PT-tugão-medium` rather than being thrown away.
-
-**Voices you installed yourself work too.** A `.onnx` you dropped into Piper's share folder is not in the list Wyoming advertises, and before v1.7 Greg refused anything he could not see in that list, which meant a custom voice never played. He now asks for the name you gave him either way, and notes in the log that he did not recognise it. If he goes quiet after you set one, that log line is the first place to look: the name is still matched character for character at Piper's end.
-
-A voice also decides which locale Greg asks for. Name an `en_US` voice and he speaks `en_US`, rather than picking whichever English locale sorted first and then not recognising your voice. Found by [rujelus22](https://community.home-assistant.io/u/rujelus22) on the forum thread.
-
-A voice belongs to one language. An English voice handed a Dutch line does not give you accented Dutch, it gives you an English voice reading Dutch letters aloud, which is why there is a field per language rather than one for all of them.
-
-Leave a field empty and Greg uses whatever the engine defaults to for that language. Engines that don't take a voice option at all, Google Translate TTS among them, will reject it, so leave them empty for those.
-
-The older single **Voice** field is still there and now applies to English only. It predates Greg speaking anything else, so anyone who set it set an English voice.
-
-### Tuning the delivery
-
-The voice gets you Alan. These get you the *defeated* Alan, and they live in the Piper add-on config:
-
-- **Quality:** `Medium` or `High`, depending on your hardware
-- **Length Scale:** `1.3` to `1.5`. Slows speech right down for that dragging delivery.
-- **Speaking Cadence / sentence pause:** `0.7` to `0.8`. Adds pauses between clauses to really sell the misery.
-
-Length Scale is the big one. It's what turns a neutral British voice into something that sounds like it's given up. Start at `1.4` and adjust to taste.
-
-These are add-on-wide, so they do affect anything else using Piper. If that's a problem, run a second Piper add-on instance just for Greg. He'd say that was excessive, and he'd be right, but it works.
-
-> **Credit:** these settings come from the Home Assistant community's "Marvin the depressed voice assistant" thread and the Piper/Rhasspy voice docs:
-> - [r/homeassistant, Marvin the depressed voice assistant](https://www.reddit.com/r/homeassistant/comments/1djh5bw/marvin_the_depressed_voice_assistant/)
-> - [HA Community, Piper add-on configuration options](https://community.home-assistant.io/t/piper-add-on-configuration-options-per-voice-or-at-runtime/850302)
-> - [Piper voice samples](https://rhasspy.github.io/piper-samples/)
-> - [Piper VOICES.md](https://github.com/rhasspy/piper/blob/master/VOICES.md)
+**[Installing Piper, choosing a voice, and tuning his delivery are in docs/voice.md](docs/voice.md).**
 
 ---
+
 
 ## Speaking your language
 
@@ -339,64 +285,59 @@ One row, one entity, all ANDed. For anything needing `or`, a template or a numer
 
 ---
 
-## Hooking Greg up to your own stuff
+## What he remembers
 
-As of v1.4, every time Greg picks something to say he fires a `greg_line` event. Nothing listens to it unless you write an automation, so it costs you nothing if you don't want it.
+As of v1.8, Greg keeps notes. Before this he kept nothing at all: the daily tally was a number in memory, wiped at midnight and again on every restart, which is a strange thing for a character who claims fifty thousand times more processing power than necessary.
 
-The event carries the line, his mood, and the speaker and TTS engine he's already configured with, so your automation doesn't need to hardcode any of that:
+He now remembers a running total, which days are busiest, how long his quietest stretch was, how long he has spent in each mood, and how often he has reached for each line. There is a **What he remembers** card at the bottom of his panel showing the lot.
+
+**What he does not keep is a log.** Counts, a handful of dates and a tally per line. Nothing records *when* any single disturbance happened, because a timestamped record of movement in your living room is a different kind of thing from a joke about furniture. It stays on your machine and goes nowhere.
+
+### He gets worn down
+
+The part that actually changes him. Greg works out how worn he is from how hard your household leans on him and for how long, as a figure from 0.00 to 1.00, and that slowly shifts the dials he already has. A worn Greg escalates sooner, bothers less with throat-clearing, and has his crises more often.
+
+With his default settings, fully worn means this:
+
+| | fresh | fully worn |
+|---|---|---|
+| Annoyed at | 1 tap | 1 tap |
+| Judging at | 3 | 2 |
+| Existential at | 6 | 4 |
+| Chance of an opener | 30% | 15% |
+| Existential crisis every | 42 min | 29 min |
+| Remarks on silence after | 20 sec | 14 sec |
+
+Nobody wrote a second set of worn-down lines. Those are the same 750 he has always had; what changed is which pool he reaches into and whether he bothers with a preamble first. It shifts a fraction of **your** numbers, not his defaults, so if you set him to go existential at 12 he drifts to 8 rather than being dragged down to 4. He never stops reacting entirely, and all three moods stay distinct.
+
+Reaching the ceiling takes about a year of heavy use. Most Gregs will sit well below it, and two Gregs in two different houses will not be the same animal after a while. That is the point.
+
+The panel always shows both numbers, so it says **You set 1 / 3 / 6. He is acting on 1 / 2 / 4.** rather than quietly changing the figures you chose.
+
+### Both of these are switches
+
+Under advanced settings, both on by default:
+
+- **Keep records.** Off stops the counting and **deletes** what has been stored, rather than hiding it.
+- **Let him change.** Off keeps the figures and leaves his behaviour exactly where you set it.
+
+He announces all this once, the first time he starts after updating, with a notification and a line of his own. Because you did not ask for it and should not have to find it.
+
+### Trying it without waiting a year
+
+Wear is invisible for weeks, which makes it hard to believe in. The `greg.set_wear` service takes a number from 0 to 1 and pretends:
 
 ```yaml
-event_type: greg_line
+action: greg.set_wear
 data:
-  entry_id: 01JQ...          # which Greg, if you somehow have more than one
-  message: "Ah. I felt that. For the record, I would have preferred not to."
-  line: "I felt that. For the record, I would have preferred not to."
-  category: soft             # soft | medium | chaos | existential | silence
-  mood: annoyed              # resting | annoyed | judging | existential
-  mood_level: 40
-  vibrations_today: 12
-  quiet_hours: false
-  spoken: true               # did Greg say it himself
-  media_player: media_player.lounge
-  tts_engine: tts.piper_en_gb_alan
-  volume: 0.35
+  wear: 1
 ```
 
-`message` is what Greg actually says, including the opener if one landed. `line` is the written line on its own. Use `line` if you're handing it to something that'll rephrase it anyway, since the opener is just noise in a prompt.
+Call it with no value to clear the override and give him back the wear he has actually earned. While an override is set, the panel says so plainly and shows the real figure beside it.
 
-The event fires even when Greg is speaking normally. That's enough on its own if you just want to do something alongside him. Log his lines, push them to your phone, display them on a dashboard. No local AI required.
+---
 
-### Letting something else do the talking
-
-In Greg's advanced settings, **Who does the talking** has two positions. Leave it on Greg and nothing changes. Set it to stay quiet and he picks his line, fires the event, and says nothing, which leaves the floor to you.
-
-That's the one for the local AI path. Greg writes the thought, your model rewrites it, your speaker delivers the result:
-
-```yaml
-automation:
-  - alias: "Greg, but wordier"
-    triggers:
-      - trigger: event
-        event_type: greg_line
-    actions:
-      - action: conversation.process
-        data:
-          agent_id: conversation.my_local_llm
-          text: >
-            Rewrite this in the same tired, deadpan voice, one or two sentences,
-            no em-dashes: {{ trigger.event.data.message }}
-        response_variable: reply
-      - action: tts.speak
-        target:
-          entity_id: "{{ trigger.event.data.tts_engine }}"
-        data:
-          media_player_entity_id: "{{ trigger.event.data.media_player }}"
-          message: "{{ reply.response.speech.plain.speech }}"
-```
-
-Swap `conversation.my_local_llm` for whichever agent you run. Ollama, LocalAI, or a cloud one if you don't mind a table with a subscription. Without a local model set up, leave **Who does the talking** on Greg. "Stay quiet" with nothing listening just means silence.
-
-### Writing your own lines
+## Your own lines
 
 As of v1.6 Greg has a **Lines you wrote** section in his panel, under the card. Pick a category, type a line, press Add, press Save. He says it from then on, mixed in with his own. No pull request, no waiting for anybody to approve it.
 
@@ -410,7 +351,7 @@ If you would rather script it, `greg.set_lines` does the same thing.
 
 Your lines live in Greg's config entry, so they survive updates and vanish if you remove him. Two hundred per category, three hundred characters each, both far beyond anything that reads well out loud.
 
-### Keeping your lines
+### Keeping them safe
 
 As of v1.7 the lines card has **Export to a file** and **Import from a file**. Export writes everything you have written to `greg-lines-<date>.txt`. Import reads one back, and asks first whether to add the file's lines to yours or replace yours with them. Replacing tells you how many lines it is about to throw away.
 
@@ -433,62 +374,16 @@ Categories or languages Greg does not recognise are skipped rather than failing 
 
 This is for carrying lines between Gregs and for editing them somewhere comfortable. A Home Assistant backup already contains them, since they live in his config entry.
 
-### Building your own moans
+## Hooking Greg up to your own stuff
 
-RedKing worked out something rather good on the forum thread. Instead of writing whole lines, write columns of fragments and pick one from each. Four columns of six give you 1,296 combinations without anyone having to write 1,296 sentences.
+Every time Greg picks something to say he fires a `greg_line` event carrying the line, his mood, and the speaker and engine he is already set up with. Nothing listens unless you write an automation, so it costs you nothing if you would rather it did not.
 
-The columns follow an arc, which is what stops the output sounding like a shuffled bag of words: **irritation → complaint → nostalgia → gloom.**
+There is also a **Who does the talking** setting. Leave it on Greg and nothing changes. Set it to stay quiet and he picks his line, fires the event, and says nothing, which leaves the floor to whatever you have listening. That is the one for running his lines through a local model first.
 
-| Irritation | Complaint | Nostalgia | Gloom |
-|---|---|---|---|
-| "Go ahead." | "I am just a table." | "The joinery here was considered." | "Please yourself. You will anyway." |
-| "Don't mind me." | "I am just a lump of wood." | "Not many tables have legs like these." | "I might as well be firewood." |
-| "By all means." | "I used to be an antique." | "Somebody chose this material." | "It makes no difference." |
-| "Marvellous." | "I am load-bearing and nothing else." | "There is a grain under all that." | "I have stopped expecting otherwise." |
-| "Fine." | "I can take it." | "This finish took an afternoon." | "Nobody was going to ask." |
-| "Do carry on." | *(blank)* | *(blank)* | *(blank)* |
-
-Every slot in the first column is filled deliberately. Leave it blankable and every so often all four columns come up empty, and Piper throws an error on being handed nothing to say. RedKing found that one the hard way.
-
-**How many blanks.** This is the dial that matters most, and RedKing worked it out by actually building one. Push much past half the slots being empty and you get mostly short bad-tempered remarks with the occasional long zinger, which is a completely different comic rhythm. Fewer blanks gives you longer, more even sentences. Worth playing with once you have your own columns.
-
-RedKing has since taken this considerably further than the example above, into what he calls a grumpier table with less angst and a great many more puns. [His 3.0 version is on the forum](https://community.home-assistant.io/t/i-gave-my-coffee-table-feelings-mostly-bad-ones-meet-greg/1015547/22) and it's worth a look if you're building your own, because it's a different flavour of the same idea and the wordplay is better than mine.
-
-Set **Who does the talking** to stay quiet first, or Greg and your automation will both speak.
-
-```yaml
-automation:
-  - alias: "Greg's moan generator"
-    triggers:
-      - trigger: event
-        event_type: greg_line
-    actions:
-      - variables:
-          moan: >
-            {% set irritation = ["Go ahead.", "Don't mind me.", "By all means.", "Marvellous.", "Fine.", "Do carry on."] %}
-            {% set complaint = ["I am just a table.", "I am just a lump of wood.", "I used to be an antique.", "I am load-bearing and nothing else.", "I can take it.", ""] %}
-            {% set nostalgia = ["The joinery here was considered.", "Not many tables have legs like these.", "Somebody chose this material.", "There is a grain under all that.", "This finish took an afternoon.", ""] %}
-            {% set gloom = ["Please yourself. You will anyway.", "I might as well be firewood.", "It makes no difference.", "I have stopped expecting otherwise.", "Nobody was going to ask.", ""] %}
-            {{ [irritation | random, complaint | random, nostalgia | random, gloom | random] | reject("eq", "") | join(" ") }}
-      - action: tts.speak
-        target:
-          entity_id: "{{ trigger.event.data.tts_engine }}"
-        data:
-          media_player_entity_id: "{{ trigger.event.data.media_player }}"
-          message: "{{ moan }}"
-```
-
-Sample output: *"Don't mind me. I used to be an antique. Not many tables have legs like these. I might as well be firewood."*
-
-One more trick worth stealing, also RedKing's: a comma will move the stress in a sentence. "Nobody bothers about me" lands on *bothers*. "Nobody bothers about, me" lands on *me*. It reads oddly on the page and it isn't how Greg's own lines are written, but if you're tuning fragments by ear it's a genuinely useful lever. Different speaking rates shift the phrasing too, so expect some trial and error.
-
-You can also turn the event off entirely in advanced settings if you'd rather he kept his thoughts to himself.
-
-> Thanks to **[teskanoo](https://community.home-assistant.io/t/i-gave-my-coffee-table-feelings-mostly-bad-ones-meet-greg/1015547/6?u=whistler-arc)** for asking for this one. That is usually the point where a feature stops being optional.
->
-> Thanks to **[RedKing](https://community.home-assistant.io/t/i-gave-my-coffee-table-feelings-mostly-bad-ones-meet-greg/1015547/11)** for the observation that a phrase sounds spontaneous precisely because it is sometimes absent, for the [moan generator](https://community.home-assistant.io/t/i-gave-my-coffee-table-feelings-mostly-bad-ones-meet-greg/1015547/17) above, and for noticing that Greg was quietly taking whatever voice the TTS engine happened to be set to. Thanks to **[Xornop](https://community.home-assistant.io/t/i-gave-my-coffee-table-feelings-mostly-bad-ones-meet-greg/1015547/13)** for a considerably tidier way to roll for it.
+**[The full event payload, a working local-AI recipe, and RedKing's fragment generator are in docs/automations.md](docs/automations.md).**
 
 ---
+
 
 ## Uninstalling Greg
 
@@ -505,6 +400,14 @@ Then remove Greg from the Marketplace, or from HACS if that's still what you use
 **What he will not touch:** your automations, your vibration sensor, your other integrations, and any helper or entity you made yourself. He only removes things his own config entry owns. Nothing is matched by name, so if you happen to have your own helpers called `greg_something`, they're safe.
 
 There's also a `greg.uninstall` service if you'd rather script it. It takes an optional `restart` boolean.
+
+---
+
+## Not sure yet?
+
+**[Try Greg in your browser](https://whistler-arc.github.io/greg-demo/)** before you install anything. Poke the table, hear him complain in all three languages, and have a go at his panel. It is the real thing: his actual lines, his actual panel, and Alan doing the talking.
+
+No Home Assistant, no vibration sensor, nothing to uninstall afterwards.
 
 ---
 

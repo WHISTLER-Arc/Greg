@@ -3,6 +3,59 @@
 All notable changes to Greg. He would like it noted that he did not ask to be
 versioned.
 
+## [1.8.0]
+
+### Added
+- **Greg remembers things now.** He kept nothing before: the daily tally was a
+  number in memory, wiped at midnight and again on every restart, which is a
+  strange thing for a character claiming fifty thousand times more processing
+  power than necessary. He now keeps a running total, which days are busiest,
+  how long his quietest stretch was, how long he has spent in each mood, and
+  how often he has reached for each line.
+- **What he remembers**, a card at the bottom of his panel showing the lot.
+- **He gets worn down.** How hard your household leans on him, and for how
+  long, slowly shifts the dials he already has. Fully worn, his default ladder
+  of 1/3/6 becomes 1/2/4, openers halve, crises come every 29 minutes rather
+  than 42, and he remarks on silence after 14 seconds rather than 20. Quicker
+  and less polite, still recognisably him.
+- Nobody wrote a second set of worn-down lines. Those are the same 750 he has
+  always had. What changed is which pool he reaches into and whether he
+  bothers with a preamble.
+- It shifts a fraction of **your** numbers, not his defaults, so a household
+  that set him to go existential at 12 drifts to 8 rather than being dragged
+  down to 4. He never stops reacting, and the three moods stay distinct.
+- The panel always shows both figures, so it reads "You set 1 / 3 / 6. He is
+  acting on 1 / 2 / 4" rather than quietly changing what you chose.
+- Reaching the ceiling takes about a year of heavy use. Two Gregs in two
+  different houses will not be the same animal after a while.
+- **Two switches, both on.** Keep records, and Let him change. Records off
+  deletes what is stored rather than hiding it.
+- He says so once, the first time he starts after updating, with a
+  notification and a line of his own, in whichever of the three languages he
+  speaks. You did not ask for this and should not have to find it.
+- `greg.set_wear` pretends he is as worn as you like, because wear is
+  invisible for weeks and otherwise impossible to try. The panel says plainly
+  when it is set by hand and shows the earned figure beside it.
+
+### Fixed
+- **Uninstalling him left something behind.** The file of what he remembered
+  was never removed. Home Assistant clears entities and devices off a removed
+  config entry but knows nothing about storage an integration opened for
+  itself, so it outlived him while the wizard promised otherwise.
+- The daily tally survives a restart. It is read by date now, where before a
+  restart at seven in the evening started the day again at zero, and a night
+  with Home Assistant switched off cost a day that never came back.
+
+### Internal
+- The arithmetic lives in `const.py` beside the rest of the pure logic, so the
+  tests load it on a bare runner. 96 tests, up from 58.
+- Writes are debounced by a minute, so a burst of taps is not a burst of
+  writes to somebody's SD card.
+- The README is a quarter shorter despite gaining a feature. Installing Piper,
+  choosing a voice, tuning delivery, the full event payload, the local-AI
+  recipe and the fragment generator moved to `docs/`, each with a real summary
+  left behind rather than a bare link.
+
 ## [1.7.1]
 
 ### Changed
