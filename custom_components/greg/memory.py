@@ -43,6 +43,20 @@ _LOGGER = logging.getLogger(__name__)
 SAVE_DELAY = 60
 
 
+async def async_remove_memory(hass: HomeAssistant, entry_id: str) -> None:
+    """Delete one Greg's remembered record.
+
+    Home Assistant cascades entities and devices off a removed config entry but
+    knows nothing about a Store an integration opened for itself, so without
+    this the file outlives him. The uninstall wizard promises he removes
+    everything his own config entry owns, and this file is owned by it.
+    """
+    try:
+        await Store(hass, MEMORY_VERSION, f"{DOMAIN}.memory_{entry_id}").async_remove()
+    except Exception:  # noqa: BLE001 - removal must never block an uninstall
+        _LOGGER.exception("Greg could not remove what he remembered")
+
+
 class GregMemory:
     """Greg's long memory, loaded once and saved lazily."""
 
@@ -142,9 +156,40 @@ class GregMemory:
 
     @property
     def wear(self) -> float:
+        """How worn he is. An override wins, so the feature can be tried."""
+        override = self._record.get("wear_override")
+        if override is not None:
+            try:
+                return max(0.0, min(1.0, round(float(override), 2)))
+            except (TypeError, ValueError):
+                pass
+        return self.earned_wear
+
+    @property
+    def earned_wear(self) -> float:
+        """What his own history comes to, whatever any override says."""
         return compute_wear(
             self._record.get("disturbances", 0), self._record.get("days_observed", 0)
         )
+
+    @property
+    def wear_is_overridden(self) -> bool:
+        return self._record.get("wear_override") is not None
+
+    def set_wear_override(self, value) -> None:
+        """Set a pretend wear, or clear it by passing nothing.
+
+        Written to the record rather than held in memory, so it survives a
+        restart. Somebody who sets this and forgets would otherwise find Greg
+        quietly back to normal and have no idea why.
+        """
+        if not self._loaded:
+            return
+        if value is None:
+            self._record.pop("wear_override", None)
+        else:
+            self._record["wear_override"] = max(0.0, min(1.0, float(value)))
+        self._schedule_save()
 
     @property
     def today(self) -> int:
@@ -189,6 +234,8 @@ class GregMemory:
             "most_said": {"line": most[0], "count": most[1]} if most else None,
             "lines_tallied": len(rec.get("said") or {}),
             "wear": self.wear,
+            "earned_wear": self.earned_wear,
+            "wear_overridden": self.wear_is_overridden,
         }
 
     # ---- plumbing --------------------------------------------------------

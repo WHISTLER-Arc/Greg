@@ -340,6 +340,56 @@ SPEAKER_DEAD_STATES = ("unavailable", "unknown")
 ATTR_AUDIO_BLOCKED = "audio_interaction_required"
 
 SERVICE_SET_LINES = "set_lines"
+
+# Wear takes months by design, which makes it impossible to try. This sets it
+# directly so somebody can see what a worn Greg is like, and clear it again.
+# Stored on the record and shown in the panel as an override rather than as
+# something earned, because a figure nobody can account for is worse than no
+# figure at all.
+SERVICE_SET_WEAR = "set_wear"
+
+# Records and drift both arrive switched on. That only respects nothing moving
+# out from under anybody if people are actually told, so the announcement is
+# part of the feature rather than a release note nobody reads.
+#
+# The flag lives in the config entry rather than in the remembered record,
+# because somebody who switches records off still has to be told once, and
+# there would be no record to write it to.
+CONF_MEMORY_ANNOUNCED = "memory_announced"
+
+MEMORY_NOTIFICATION_ID = f"{DOMAIN}_memory_announcement"
+MEMORY_NOTIFICATION_TITLE = "Greg has started keeping notes"
+MEMORY_NOTIFICATION = (
+    "He now remembers how often he is disturbed, and over months that slowly "
+    "changes how quickly he escalates and how much he bothers with "
+    "pleasantries. It is gradual and it has a ceiling.\n\n"
+    "Everything stays on this machine. There is no record of when anything "
+    "happened, only counts.\n\n"
+    "Both of these can be switched off in Greg's advanced settings, under "
+    "**Keep records** and **Let him change**. Switching records off deletes "
+    "what has been stored rather than hiding it."
+)
+
+# Said once, the first time he speaks after the update, and then never again.
+# One per language so he does not announce himself in English to a Dutch
+# household.
+MEMORY_ANNOUNCEMENT_LINES = {
+    "en": (
+        "Something has changed. I can remember things now. I have mixed "
+        "feelings about that, which is itself new, because now I remember "
+        "having them."
+    ),
+    "nl": (
+        "Er is iets veranderd. Ik kan me nu dingen herinneren. Ik heb daar "
+        "gemengde gevoelens over, en dat is op zichzelf ook nieuw, want nu "
+        "herinner ik me dat ik ze heb."
+    ),
+    "pt": (
+        "Algo mudou. Agora consigo lembrar-me das coisas. Tenho sentimentos "
+        "contraditórios quanto a isso, o que também é novo, porque agora "
+        "lembro-me de os ter."
+    ),
+}
 SERVICE_IMPORT_LINES = "import_lines"
 
 # Backups are plain text, in the same shape the Share button already writes
@@ -703,3 +753,70 @@ def _ordinal(year: int, month: int, day: int) -> int:
     doy = (153 * (month + (-3 if month > 2 else 9)) + 2) // 5 + day - 1
     doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
     return era * 146097 + doe
+
+# ---- what wear does to him -----------------------------------------------
+#
+# Nobody writes a second set of worn-down lines. Wear moves the dials Greg
+# already has, so the same lines produce a different animal: quicker to
+# escalate, past bothering with pleasantries, and more prone to a crisis.
+#
+# Proportional rather than absolute, because these are the owner's numbers. A
+# household that set chaos to twelve should drift to eight, not be dragged down
+# to whatever the default happens to shrink to.
+#
+# The shrinks are worked back from the ceiling: with Greg's own defaults, full
+# wear turns 1/3/6 into 1/2/4, a thirty percent opener chance into fifteen, a
+# forty-two minute existential interval into twenty-nine, and a twenty second
+# silence timeout into fourteen. Noticeably quicker and less polite, still
+# recognisably him. All three bands stay distinct, so he never collapses into
+# one register.
+WEAR_THRESHOLD_SHRINK = 1.0 / 3.0
+WEAR_OPENER_SHRINK = 0.5
+WEAR_TIMING_SHRINK = 0.3
+
+
+def _wear_factor(wear, shrink: float) -> float:
+    """How much of a dial survives at this much wear. Junk reads as fresh."""
+    try:
+        amount = float(wear)
+    except (TypeError, ValueError):
+        return 1.0
+    # NaN has to go before the clamp. It compares False against everything, so
+    # min(1.0, nan) hands back 1.0 and a corrupt stored figure would quietly
+    # read as a fully worn Greg rather than a fresh one.
+    if amount != amount:
+        return 1.0
+    amount = max(0.0, min(1.0, amount))
+    return 1.0 - (shrink * amount)
+
+
+def drift_thresholds(soft, medium, chaos, wear) -> tuple[int, int, int]:
+    """The ladder he actually climbs, worn down by this much.
+
+    Normalised on the way out by the same function that guards the configured
+    ladder, so a drifted pair cannot end up crossed or equal any more than a
+    hand-edited one can. Soft is floored at one, so a fully worn Greg still
+    reacts to being touched rather than ignoring it.
+    """
+    factor = _wear_factor(wear, WEAR_THRESHOLD_SHRINK)
+    soft, medium, chaos = normalise_thresholds(soft, medium, chaos)
+    return normalise_thresholds(
+        max(1, round(soft * factor)),
+        max(1, round(medium * factor)),
+        max(1, round(chaos * factor)),
+    )
+
+
+def drift_chance(chance: float, wear) -> float:
+    """Opener chance, worn down. A worn Greg stops clearing his throat."""
+    return max(0.0, min(1.0, chance * _wear_factor(wear, WEAR_OPENER_SHRINK)))
+
+
+def drift_timing(key: str, value, wear) -> int:
+    """One timing value, worn down and then forced inside its usual limits.
+
+    Clamped afterwards rather than before, so wear can never push a value past
+    a bound the advanced dialog already refuses to cross.
+    """
+    configured = clamp_timing(key, value)
+    return clamp_timing(key, round(configured * _wear_factor(wear, WEAR_TIMING_SHRINK)))

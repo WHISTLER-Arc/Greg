@@ -107,6 +107,12 @@ class GregMoodSensor(_GregBase):
             # attribute to carry the switch.
             "memory": self.coordinator.memory_summary,
             "remembers": self.coordinator.remembers,
+            # What wear is actually doing right now, next to what was
+            # configured. The panel needs both: showing only the drifted
+            # numbers would read as the settings having changed by themselves.
+            "drifts": self.coordinator.drifts,
+            "wear": self.coordinator.wear,
+            "effective": self.coordinator.effective_config,
         }
 
 

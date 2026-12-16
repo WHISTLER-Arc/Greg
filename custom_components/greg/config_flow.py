@@ -31,6 +31,8 @@ from .const import (
     CONF_EMIT_EVENTS,
     CONF_MEMORY_ENABLED,
     DEFAULT_MEMORY_ENABLED,
+    CONF_DRIFT_ENABLED,
+    DEFAULT_DRIFT_ENABLED,
     CONF_SPEECH_MODE,
     CONF_OPENERS,
     CONF_TTS_VOICE,
@@ -237,6 +239,7 @@ class GregConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             vol.Optional(CONF_LANGUAGE, default=DEFAULT_LANGUAGE): _language_selector(),
             vol.Optional(CONF_EMIT_EVENTS, default=DEFAULT_EMIT_EVENTS): selector.BooleanSelector(),
             vol.Optional(CONF_MEMORY_ENABLED, default=DEFAULT_MEMORY_ENABLED): selector.BooleanSelector(),
+            vol.Optional(CONF_DRIFT_ENABLED, default=DEFAULT_DRIFT_ENABLED): selector.BooleanSelector(),
             vol.Optional(CONF_SPEECH_MODE, default=DEFAULT_SPEECH_MODE): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[
@@ -341,6 +344,7 @@ class GregOptionsFlow(config_entries.OptionsFlow):
             vol.Optional(CONF_LANGUAGE, default=self._get(CONF_LANGUAGE, DEFAULT_LANGUAGE)): _language_selector(),
             vol.Optional(CONF_EMIT_EVENTS, default=self._get(CONF_EMIT_EVENTS, DEFAULT_EMIT_EVENTS)): selector.BooleanSelector(),
             vol.Optional(CONF_MEMORY_ENABLED, default=self._get(CONF_MEMORY_ENABLED, DEFAULT_MEMORY_ENABLED)): selector.BooleanSelector(),
+            vol.Optional(CONF_DRIFT_ENABLED, default=self._get(CONF_DRIFT_ENABLED, DEFAULT_DRIFT_ENABLED)): selector.BooleanSelector(),
             vol.Optional(CONF_SPEECH_MODE, default=self._get(CONF_SPEECH_MODE, DEFAULT_SPEECH_MODE)): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=[

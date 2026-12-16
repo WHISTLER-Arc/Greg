@@ -296,6 +296,36 @@ class GregPanel extends HTMLElement {
         .importbox .ilang { margin-top:6px; color:var(--secondary-text-color); font-size:12px; }
         .importbox .iwarn { margin-top:6px; color:var(--error-color, #c0504c); font-size:12px; }
         .importacts { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+        .memcard { margin:18px 0 0; padding:18px; background:var(--card-background-color);
+          border:1px solid var(--divider-color); border-radius:16px; }
+        .memcard h3 { margin:0; font-size:15px; letter-spacing:.02em; }
+        .memhead { display:flex; align-items:baseline; justify-content:space-between;
+          gap:12px; margin-bottom:14px; }
+        .memhead .since { font-size:11px; color:var(--secondary-text-color); }
+        .wearbar { height:10px; border-radius:6px; background:var(--divider-color);
+          overflow:hidden; margin:4px 0 7px; }
+        .wearbar span { display:block; height:100%; width:0;
+          background:linear-gradient(90deg, #6a9fd4, #d9a441 65%, var(--error-color, #c0504c));
+          transition:width .5s; }
+        .wearrow { display:flex; justify-content:space-between; font-size:11px;
+          color:var(--secondary-text-color); }
+        .wearrow .now { color:var(--primary-text-color); font-weight:600; }
+        /* 140 rather than 104: at phone width the smaller figure fits three
+           across and leaves a dead fourth cell, which reads as a bug. This
+           gives two and two there, and all four in a row on a desktop. */
+        .memstats { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px,1fr));
+          gap:1px; background:var(--divider-color); border:1px solid var(--divider-color);
+          border-radius:10px; overflow:hidden; margin:15px 0; }
+        .memstat { background:var(--card-background-color); padding:10px 12px; min-width:0; }
+        .memstat .v { display:block; font-size:17px; font-weight:600;
+          font-variant-numeric:tabular-nums; color:var(--primary-text-color); }
+        .memstat .k { display:block; font-size:10.5px; color:var(--secondary-text-color);
+          margin-top:2px; }
+        .memnote { font-size:11.5px; color:var(--secondary-text-color); margin:10px 0 0;
+          line-height:1.5; }
+        .memnote.override { color:var(--error-color, #c0504c); }
+        .memoff { font-size:12.5px; color:var(--secondary-text-color); margin:0;
+          line-height:1.6; }
         .linescard .btn.danger { background:transparent; color:var(--error-color, #c0504c);
           border:1px solid var(--error-color, #c0504c); }
         .grow { display:flex; align-items:center; gap:10px; font-size:13px;
@@ -468,6 +498,7 @@ class GregPanel extends HTMLElement {
         </div>
         ${this._quietHTML()}
         ${this._linesHTML()}
+        ${this._memoryHTML()}
       </div>
     `;
     this._wire();
@@ -521,6 +552,39 @@ class GregPanel extends HTMLElement {
             or a numeric range: point a row at a template binary_sensor you write
             yourself. An entity Greg cannot read never blocks him.</span>
         </div>
+      </div>`;
+  }
+
+  // What he remembers, and what the wear is doing to him. Read only: both
+  // switches live in advanced settings, because they change behaviour and that
+  // is where everything else which does lives.
+  _memoryHTML() {
+    return `
+      <div class="memcard" id="memcard" hidden>
+        <div class="memhead">
+          <h3>What he remembers</h3>
+          <span class="since" id="mem-since"></span>
+        </div>
+        <div id="mem-body">
+          <div class="wearbar"><span id="mem-wearfill"></span></div>
+          <div class="wearrow">
+            <span>fresh</span>
+            <span class="now" id="mem-wearnow"></span>
+            <span>past caring</span>
+          </div>
+          <div class="memstats">
+            <div class="memstat"><span class="v" id="mem-total">0</span><span class="k">disturbances</span></div>
+            <div class="memstat"><span class="v" id="mem-rate">0</span><span class="k">per day</span></div>
+            <div class="memstat"><span class="v" id="mem-worst">0</span><span class="k">worst day</span></div>
+            <div class="memstat"><span class="v" id="mem-peace">0</span><span class="k">longest peace</span></div>
+          </div>
+          <p class="memnote" id="mem-drift"></p>
+          <p class="memnote override" id="mem-override" hidden></p>
+        </div>
+        <p class="memoff" id="mem-off" hidden>
+          He is not keeping records, so there is nothing to show. Switch
+          <strong>Keep records</strong> back on in advanced settings if you want him to.
+        </p>
       </div>`;
   }
 
@@ -1476,6 +1540,82 @@ class GregPanel extends HTMLElement {
     this._linesDirty = false;
   }
 
+  _renderMemory() {
+    const r = this.shadowRoot;
+    const card = r && r.getElementById("memcard");
+    if (!card) return;
+    const a = (this._moodState() || {}).attributes || {};
+    const mem = a.memory || {};
+
+    card.hidden = false;
+    const off = !a.remembers;
+    r.getElementById("mem-body").hidden = off;
+    r.getElementById("mem-off").hidden = !off;
+    if (off) {
+      r.getElementById("mem-since").textContent = "";
+      return;
+    }
+
+    const days = Number(mem.days_observed) || 0;
+    const total = Number(mem.disturbances) || 0;
+    const wear = Number(a.wear) || 0;
+
+    r.getElementById("mem-since").textContent = mem.first_seen
+      ? `since ${this._shortDate(mem.first_seen)}` : "";
+    r.getElementById("mem-wearfill").style.width = `${Math.round(wear * 100)}%`;
+    r.getElementById("mem-wearnow").textContent = `wear ${wear.toFixed(2)}`;
+    r.getElementById("mem-total").textContent = total.toLocaleString();
+    r.getElementById("mem-rate").textContent = days ? (total / days).toFixed(1) : "0";
+    r.getElementById("mem-worst").textContent =
+      (mem.busiest && Number(mem.busiest.count)) || 0;
+    r.getElementById("mem-peace").textContent = `${Number(mem.longest_silence_days) || 0}d`;
+
+    // Both ladders, never just the drifted one. A panel quietly showing numbers
+    // nobody chose reads as the settings having been changed behind your back,
+    // which is the one thing this feature must not look like.
+    const drift = r.getElementById("mem-drift");
+    const set = a.config || {};
+    const eff = a.effective || {};
+    const same =
+      set.soft_threshold === eff.soft_threshold &&
+      set.medium_threshold === eff.medium_threshold &&
+      set.chaos_threshold === eff.chaos_threshold;
+    if (!a.drifts) {
+      drift.textContent =
+        "He is not changing. Switch Let him change on in advanced settings if you want him to.";
+    } else if (same) {
+      drift.textContent =
+        `Nothing has shifted yet. Your ladder is ${this._ladderText(set)} and that is still what he climbs.`;
+    } else {
+      drift.textContent =
+        `You set ${this._ladderText(set)}. He is acting on ${this._ladderText(eff)}.`;
+    }
+
+    const over = r.getElementById("mem-override");
+    over.hidden = !mem.wear_overridden;
+    if (mem.wear_overridden) {
+      const earned = Number(mem.earned_wear) || 0;
+      over.textContent =
+        `Wear is set by hand, not earned. He has actually earned ${earned.toFixed(2)}. ` +
+        `Call greg.set_wear with no value to give it back.`;
+    }
+  }
+
+  // Not _ladder: that name is already the settings block's draft ladder, and
+  // shadowing it broke the escalation track.
+  _ladderText(cfg) {
+    return [cfg.soft_threshold, cfg.medium_threshold, cfg.chaos_threshold]
+      .map((n) => (Number.isFinite(Number(n)) ? Number(n) : "?"))
+      .join(" / ");
+  }
+
+  _shortDate(iso) {
+    const d = new Date(`${iso}T00:00:00`);
+    return Number.isNaN(d.getTime())
+      ? iso
+      : d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  }
+
   _renderLines() {
     const root = this.shadowRoot;
     if (!root || !root.getElementById("lineslist")) return;
@@ -2035,6 +2175,10 @@ class GregPanel extends HTMLElement {
       }
       if (img) img.classList.toggle("show", m === mood);
     });
+
+    // Redrawn on every state tick, same as everything else here, so a
+    // disturbance moves the figures while you are looking at them.
+    this._renderMemory();
 
     r.getElementById("moodlabel").textContent = meta.label;
     r.getElementById("moodpct").textContent = level + "%";

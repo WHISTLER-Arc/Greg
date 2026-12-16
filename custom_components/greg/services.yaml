@@ -236,3 +236,25 @@ import_lines:
               value: merge
             - label: Replace mine
               value: replace
+
+set_wear:
+  name: Set wear
+  description: >-
+    Pretend Greg is this worn, so you can hear what months of use would do to
+    him without waiting for them. Leave the field empty to clear the override
+    and give him back the wear he has actually earned. Needs Keep records and
+    Let him change to be switched on.
+  fields:
+    wear:
+      name: Wear
+      description: >-
+        0 is fresh out of the box. 1 is as worn as he ever gets: he escalates
+        on fewer taps and rarely bothers with an opener. Leave empty to clear.
+      required: false
+      example: 1
+      selector:
+        number:
+          min: 0
+          max: 1
+          step: 0.05
+          mode: slider

@@ -10,6 +10,7 @@ from datetime import datetime, time, timedelta
 from time import monotonic
 
 import voluptuous as vol
+from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
@@ -94,6 +95,7 @@ from .const import (
     SERVICE_UNINSTALL,
     SERVICE_SET_OPTIONS,
     SERVICE_SET_LINES,
+    SERVICE_SET_WEAR,
     SERVICE_IMPORT_LINES,
     IMPORT_MERGE,
     IMPORT_REPLACE,
@@ -122,8 +124,18 @@ from .const import (
     IMG_STATIC_URL_BASE,
     CONF_MEMORY_ENABLED,
     DEFAULT_MEMORY_ENABLED,
+    CONF_DRIFT_ENABLED,
+    DEFAULT_DRIFT_ENABLED,
+    CONF_MEMORY_ANNOUNCED,
+    MEMORY_NOTIFICATION,
+    MEMORY_NOTIFICATION_ID,
+    MEMORY_NOTIFICATION_TITLE,
+    MEMORY_ANNOUNCEMENT_LINES,
+    drift_thresholds,
+    drift_chance,
+    drift_timing,
 )
-from .memory import GregMemory
+from .memory import GregMemory, async_remove_memory
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -236,6 +248,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     entry.async_on_unload(entry.add_update_listener(coordinator.async_reload))
 
+    # Records and drift arrive switched on, so people get told rather than left
+    # to notice. Once per install: the flag goes in the config entry, not the
+    # remembered record, so somebody who switches records straight back off is
+    # still not told a second time.
+    if not entry.options.get(CONF_MEMORY_ANNOUNCED):
+        persistent_notification.async_create(
+            hass,
+            MEMORY_NOTIFICATION,
+            title=MEMORY_NOTIFICATION_TITLE,
+            notification_id=MEMORY_NOTIFICATION_ID,
+        )
+        hass.config_entries.async_update_entry(
+            entry, options={**entry.options, CONF_MEMORY_ANNOUNCED: True}
+        )
+        coordinator.owes_announcement = True
+
     await _async_register_panel(hass)
     _async_register_services(hass)
 
@@ -281,9 +309,11 @@ def _delete_www_assets(path: str) -> None:
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Final cleanup when Greg is permanently removed.
 
-    Entities, the device and coordinator storage are already gone by this point:
-    HA cascades those off the config entry. What is left is the panel, and the
-    mood images in /config/www, which HA does not clean up for us.
+    Entities and the device are already gone by this point: HA cascades those
+    off the config entry. What is left is the panel, the mood images in
+    /config/www, and the file of what he remembered, none of which HA cleans up
+    for us. A Store an integration opened for itself is not cascaded, so
+    without the call below it would outlive him.
 
     Static paths registered with async_register_static_paths cannot be released
     at runtime. They clear on restart, which is why the wizard asks for one.
@@ -297,6 +327,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
     www_dir = hass.config.path("www", WWW_ASSET_DIR)
     await hass.async_add_executor_job(_delete_www_assets, www_dir)
+
+    await async_remove_memory(hass, entry.entry_id)
 
     _LOGGER.info("Greg has been removed. He would have had something to say about this.")
 
@@ -476,7 +508,29 @@ def _async_register_services(hass: HomeAssistant) -> None:
             if merged_options != dict(entry.options):
                 hass.config_entries.async_update_entry(entry, options=merged_options)
 
+    async def _handle_set_wear(call) -> None:
+        """Pretend he is this worn, or stop pretending.
+
+        Nothing about wear is observable inside a few weeks, so without this
+        there is no way to see what the feature does short of waiting half a
+        year. Calling it with no value clears the override and hands him back
+        the wear he has actually earned.
+        """
+        value = call.data.get("wear")
+        for coordinator in hass.data.get(DOMAIN, {}).values():
+            if isinstance(coordinator, GregCoordinator):
+                coordinator.memory.set_wear_override(value)
+                coordinator._notify()
+
     hass.services.async_register(DOMAIN, SERVICE_POKE, _handle_poke)
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_SET_WEAR,
+        _handle_set_wear,
+        schema=vol.Schema(
+            {vol.Optional("wear"): vol.All(vol.Coerce(float), vol.Range(min=0.0, max=1.0))}
+        ),
+    )
     hass.services.async_register(
         DOMAIN,
         SERVICE_IMPORT_LINES,
@@ -574,6 +628,11 @@ class GregCoordinator:
         # Assistant last came up.
         self._vibrations_today = 0
         self.memory = GregMemory(hass, entry.entry_id)
+        # Set by setup when the notification goes out, so the next thing he
+        # says is the one-off line about it. Not persisted: the notification is
+        # the durable half, and a Greg restarted before he ever spoke would
+        # rather say it late than twice.
+        self.owes_announcement = False
         # Why the last thing he tried to say did not come out, or None. Read by
         # the panel so a silent Greg can explain himself.
         self.speech_problem = None
@@ -604,9 +663,7 @@ class GregCoordinator:
 
         # Was 37 here and 42 in const.py, so a fresh install that never
         # opened the dialog ran five minutes fast. One clamp, one default.
-        interval = clamp_timing(
-            CONF_EXISTENTIAL_INTERVAL, self._config.get(CONF_EXISTENTIAL_INTERVAL)
-        )
+        interval = self._effective_timing(CONF_EXISTENTIAL_INTERVAL)
         self._existential_handle = async_track_time_interval(
             self.hass, self._handle_existential, timedelta(minutes=interval)
         )
@@ -767,7 +824,7 @@ class GregCoordinator:
         await self._react()
 
     async def _react(self) -> None:
-        soft, medium, chaos = self.thresholds
+        soft, medium, chaos = self.effective_thresholds
 
         if self._counter >= chaos:
             await self._speak("chaos")
@@ -779,9 +836,7 @@ class GregCoordinator:
     async def _reset_counter(self) -> None:
         self._counter = 0
         self._update_mood()
-        silence_mins = clamp_timing(
-            CONF_SILENCE_TIMEOUT, self._config.get(CONF_SILENCE_TIMEOUT)
-        )
+        silence_mins = self._effective_timing(CONF_SILENCE_TIMEOUT)
         self._silence_handle = self.hass.loop.call_later(
             silence_mins * 60,
             lambda: self.hass.async_create_task(self._handle_silence()),
@@ -821,7 +876,7 @@ class GregCoordinator:
     @callback
     def _update_mood(self) -> None:
         """Compute mood + level from the session counter and notify entities."""
-        soft, medium, chaos = self.thresholds
+        soft, medium, chaos = self.effective_thresholds
 
         if self._counter >= chaos:
             self.mood = MOOD_EXISTENTIAL
@@ -954,7 +1009,7 @@ class GregCoordinator:
         """
         if not self._config.get(CONF_OPENERS, DEFAULT_OPENERS):
             return ""
-        if random.random() >= OPENER_CHANCE:
+        if random.random() >= self.effective_opener_chance:
             return ""
         return random.choice(openers_for(self.language))
 
@@ -1021,6 +1076,15 @@ class GregCoordinator:
         line = self._next_line(pool_key)
         opener = self._maybe_opener()
         spoken_text = f"{opener} {line}" if opener else line
+
+        # The first thing he says after the update mentions it, then never
+        # again. In front of the line he had picked rather than instead of it,
+        # so the reaction somebody just triggered still happens.
+        if self.owes_announcement:
+            self.owes_announcement = False
+            notice = MEMORY_ANNOUNCEMENT_LINES.get(language)
+            if notice:
+                spoken_text = f"{notice} {spoken_text}"
 
         self.last_line = spoken_text
         # The line without the opener, because the opener is a coin flip and
@@ -1279,6 +1343,70 @@ class GregCoordinator:
     @property
     def is_blocked(self) -> bool:
         return self._is_blocked()
+
+    @property
+    def effective_config(self) -> dict:
+        """The dials wear has actually moved, for the panel to show.
+
+        Published beside basic_config rather than instead of it, so the panel
+        can say "you set six, he is acting on four" rather than silently
+        showing a number nobody chose.
+        """
+        soft, medium, chaos = self.effective_thresholds
+        return {
+            CONF_SOFT_THRESHOLD: soft,
+            CONF_MEDIUM_THRESHOLD: medium,
+            CONF_CHAOS_THRESHOLD: chaos,
+            CONF_SILENCE_TIMEOUT: self._effective_timing(CONF_SILENCE_TIMEOUT),
+            CONF_EXISTENTIAL_INTERVAL: self._effective_timing(CONF_EXISTENTIAL_INTERVAL),
+            "opener_chance": round(self.effective_opener_chance, 3),
+        }
+
+    @property
+    def drifts(self) -> bool:
+        """Whether wear is allowed to change how he behaves.
+
+        Separate from the records on purpose, so somebody can keep the figures
+        and refuse the personality change that comes with them. Needs records
+        too, because without them there is no wear to act on.
+        """
+        if not self.remembers:
+            return False
+        return bool(self._config.get(CONF_DRIFT_ENABLED, DEFAULT_DRIFT_ENABLED))
+
+    @property
+    def wear(self) -> float:
+        """How worn down he is, 0.0 to 1.0. Zero when he keeps no records."""
+        if not self.remembers:
+            return 0.0
+        return self.memory.wear
+
+    @property
+    def effective_thresholds(self) -> tuple[int, int, int]:
+        """The ladder he actually climbs, as opposed to the one you set.
+
+        Kept apart from `thresholds` deliberately. That one still means what
+        you configured and is what the panel shows, because a panel quietly
+        displaying numbers nobody chose reads as settings being changed behind
+        somebody's back.
+        """
+        soft, medium, chaos = self.thresholds
+        if not self.drifts:
+            return soft, medium, chaos
+        return drift_thresholds(soft, medium, chaos, self.wear)
+
+    @property
+    def effective_opener_chance(self) -> float:
+        if not self.drifts:
+            return OPENER_CHANCE
+        return drift_chance(OPENER_CHANCE, self.wear)
+
+    def _effective_timing(self, key: str) -> int:
+        """A timing value, worn down if he is drifting, clamped either way."""
+        value = self._config.get(key)
+        if not self.drifts:
+            return clamp_timing(key, value)
+        return drift_timing(key, value, self.wear)
 
     @property
     def remembers(self) -> bool:
