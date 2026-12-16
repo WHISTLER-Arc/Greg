@@ -120,7 +120,10 @@ from .const import (
     PANEL_JS_URL,
     PANEL_DATA_KEY,
     IMG_STATIC_URL_BASE,
+    CONF_MEMORY_ENABLED,
+    DEFAULT_MEMORY_ENABLED,
 )
+from .memory import GregMemory
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -565,7 +568,12 @@ class GregCoordinator:
         self.mood = MOOD_RESTING
         self.mood_level = 0
         self.last_line = ""
-        self.vibrations_today = 0
+        # Session fallback, used only when he is not keeping records. With
+        # records on, the tally is read from memory by date, so it survives a
+        # restart instead of starting the day again at whatever time Home
+        # Assistant last came up.
+        self._vibrations_today = 0
+        self.memory = GregMemory(hass, entry.entry_id)
         # Why the last thing he tried to say did not come out, or None. Read by
         # the panel so a silent Greg can explain himself.
         self.speech_problem = None
@@ -585,6 +593,10 @@ class GregCoordinator:
     # ---- lifecycle -------------------------------------------------------
 
     async def async_setup(self) -> None:
+        if self.remembers:
+            await self.memory.async_load()
+            self.memory.note_mood(self.mood)
+
         sensor = self._config[CONF_VIBRATION_SENSOR]
         self._unsub_sensor = async_track_state_change_event(
             self.hass, [sensor], self._handle_vibration
@@ -607,6 +619,12 @@ class GregCoordinator:
         _LOGGER.info("Greg is running. He is not pleased about it.")
 
     async def async_unload(self) -> None:
+        # Before the timers go, so the mood span he is in now is counted and a
+        # pending delayed save is not lost to the shutdown. Skipped when he is
+        # not keeping records, which is also what stops a save racing the
+        # delete when somebody has just switched them off.
+        if self.remembers:
+            await self.memory.async_save()
         for handle_attr in ("_unsub_sensor", "_existential_handle", "_unsub_midnight"):
             handle = getattr(self, handle_attr)
             if handle:
@@ -634,8 +652,15 @@ class GregCoordinator:
         # deck exists to prevent.
         previous = self.custom_lines()
         previously_only = self._config.get(CONF_CUSTOM_ONLY, DEFAULT_CUSTOM_ONLY)
+        remembered_before = self.remembers
 
         self._config = {**entry.data, **entry.options}
+
+        # Switching records off deletes the file rather than hiding it. Done
+        # here, before the unload below would otherwise write it straight back
+        # out with everything still in it.
+        if remembered_before and not self.remembers:
+            await self.memory.async_clear()
 
         current = self.custom_lines()
         if previously_only != self._config.get(CONF_CUSTOM_ONLY, DEFAULT_CUSTOM_ONLY):
@@ -717,7 +742,7 @@ class GregCoordinator:
             return
 
         self._counter += 1
-        self.vibrations_today += 1
+        self._note_disturbance()
 
         if self._reset_handle:
             self._reset_handle.cancel()
@@ -737,7 +762,7 @@ class GregCoordinator:
         if not self.enabled or self._is_blocked():
             return
         self._counter += 1
-        self.vibrations_today += 1
+        self._note_disturbance()
         self._update_mood()
         await self._react()
 
@@ -774,9 +799,21 @@ class GregCoordinator:
                 self._speak("existential")
             )
 
+    def _note_disturbance(self) -> None:
+        """One disturbance, counted in both places that might be asked.
+
+        The session integer is kept even while records are on, so switching
+        records off mid-day leaves a sensible number behind rather than zero.
+        """
+        self._vibrations_today += 1
+        if self.remembers:
+            self.memory.note_disturbance()
+
     @callback
     def _reset_daily_tally(self, now=None) -> None:
-        self.vibrations_today = 0
+        # Only the fallback. The remembered tally rolls over by date, which is
+        # what makes it right after a night with Home Assistant switched off.
+        self._vibrations_today = 0
         self._notify()
 
     # ---- mood + speech ---------------------------------------------------
@@ -799,6 +836,8 @@ class GregCoordinator:
             self.mood = MOOD_RESTING
             self.mood_level = 0
         self.mood_level = max(0, min(100, self.mood_level))
+        if self.remembers:
+            self.memory.note_mood(self.mood)
         self._notify()
 
     def _next_line(self, pool_key: str) -> str:
@@ -984,6 +1023,10 @@ class GregCoordinator:
         spoken_text = f"{opener} {line}" if opener else line
 
         self.last_line = spoken_text
+        # The line without the opener, because the opener is a coin flip and
+        # tallying it would split one line across two entries.
+        if self.remembers:
+            self.memory.note_line(line)
         self._notify()
 
         player = self._config[CONF_MEDIA_PLAYER]
@@ -1236,6 +1279,34 @@ class GregCoordinator:
     @property
     def is_blocked(self) -> bool:
         return self._is_blocked()
+
+    @property
+    def remembers(self) -> bool:
+        """Whether Greg is keeping records at all.
+
+        On by default, and announced when it arrives rather than left for
+        somebody to discover. Off stops the recording and deletes the file.
+        """
+        return bool(self._config.get(CONF_MEMORY_ENABLED, DEFAULT_MEMORY_ENABLED))
+
+    @property
+    def vibrations_today(self) -> int:
+        """Disturbances today.
+
+        From the remembered record when he is keeping one, because that rolls
+        over by date and so is still right after a night with Home Assistant
+        switched off. The midnight timer only ever reset the session figure.
+        """
+        if self.remembers:
+            return self.memory.today
+        return self._vibrations_today
+
+    @property
+    def memory_summary(self) -> dict:
+        """What the panel and the report are allowed to read."""
+        if not self.remembers:
+            return {}
+        return self.memory.summary()
 
     @property
     def basic_config(self) -> dict:

@@ -518,3 +518,188 @@ PANEL_DATA_KEY = f"{DOMAIN}_panel"
 # Images are served to the panel from here (maps to www/greg in repo, copied into integration)
 IMG_STATIC_URL_BASE = "/greg_images"
 
+
+# ---- what Greg remembers -------------------------------------------------
+#
+# Until now Greg kept nothing. vibrations_today was an integer in memory, wiped
+# at midnight and on every restart, which left a character built around having
+# far too much processing power unable to recall yesterday.
+#
+# Everything here is aggregates. Counters, a few dates, seconds per mood and a
+# tally per line. There is no record of when any single disturbance happened,
+# because a timestamped log of movement in somebody's living room is a
+# different kind of thing from a joke about furniture.
+
+CONF_MEMORY_ENABLED = "memory_enabled"
+DEFAULT_MEMORY_ENABLED = True
+
+# Separate from the records on purpose, so somebody can keep the figures and
+# refuse the personality change that comes with them.
+CONF_DRIFT_ENABLED = "drift_enabled"
+DEFAULT_DRIFT_ENABLED = True
+
+MEMORY_VERSION = 1
+
+# How a line is labelled in the tally. The alternative was its position in the
+# pool, which is smaller but is a seat number rather than a name: insert one
+# line near the top and every tally below it silently belongs to a different
+# sentence. The text is bigger and cannot come apart.
+#
+# Capped so that a pathological install cannot grow the file without bound.
+# Past the cap new lines simply go untallied, which costs a report one row.
+MEMORY_SAID_MAX = 2000
+
+# Wear is derived rather than stored, so the shape of the curve stays a thing
+# we can change our minds about without rewriting everybody's saved file.
+#
+# Two factors, multiplied. Intensity is how hard this household leans on him,
+# against a busy house of twenty disturbances a day. Maturity is how long he
+# has been at it. Both are needed: a frantic fortnight is not a worn Greg, and
+# neither is a year of being left alone.
+WEAR_FULL_RATE = 20.0
+WEAR_FULL_DAYS = 365.0
+
+
+def empty_memory(today: str = "") -> dict:
+    """A fresh record. Nothing has happened to him yet."""
+    return {
+        "version": MEMORY_VERSION,
+        "first_seen": today,
+        "last_day": today,
+        "days_observed": 1 if today else 0,
+        "disturbances": 0,
+        "today": 0,
+        "busiest": {"date": today, "count": 0},
+        "by_weekday": [0, 0, 0, 0, 0, 0, 0],
+        "longest_silence_days": 0,
+        "mood_seconds": {m: 0 for m in MOOD_OPTIONS},
+        "said": {},
+    }
+
+
+def compute_wear(disturbances: int, days_observed: int) -> float:
+    """How worn down this Greg is, from 0.0 to 1.0.
+
+    Rounded to two places because it is shown to people and compared between
+    saves, and a figure that jitters in the sixth decimal would rewrite the
+    file for no reason.
+    """
+    days = max(int(days_observed or 0), 1)
+    rate = max(int(disturbances or 0), 0) / days
+    intensity = min(1.0, rate / WEAR_FULL_RATE)
+    maturity = min(1.0, days / WEAR_FULL_DAYS)
+    return round(intensity * maturity, 2)
+
+
+def roll_day(record: dict, today: str, weekday: int) -> dict:
+    """Close out any days that have passed since the record was last touched.
+
+    Date driven rather than timer driven. A midnight callback is missed
+    whenever Home Assistant happens to be off at midnight, and then the day
+    count and the weekday tallies quietly disagree with the calendar for the
+    rest of the install's life.
+    """
+    last = record.get("last_day") or ""
+    if not last:
+        record["first_seen"] = record.get("first_seen") or today
+        record["last_day"] = today
+        record["days_observed"] = max(int(record.get("days_observed") or 0), 1)
+        return record
+    if last == today:
+        return record
+
+    gap = _days_between(last, today)
+    if gap <= 0:
+        # Clock went backwards, or a bad stored date. Take today and carry on
+        # rather than inventing a negative stretch of history. The day tally
+        # still resets, because this is a different date and leaving the old
+        # count on it would hand the wrong number to busiest.
+        record["last_day"] = today
+        record["today"] = 0
+        return record
+
+    # The quiet stretch is the days with nothing in them, so a disturbance
+    # yesterday and another today is a gap of zero rather than one.
+    silence = gap - 1
+    if silence > int(record.get("longest_silence_days") or 0):
+        record["longest_silence_days"] = silence
+
+    record["days_observed"] = int(record.get("days_observed") or 0) + gap
+    record["last_day"] = today
+    record["today"] = 0
+    return record
+
+
+def record_disturbance(record: dict, today: str, weekday: int) -> dict:
+    """One more. Rolls the day over first if the date has moved on."""
+    roll_day(record, today, weekday)
+    record["disturbances"] = int(record.get("disturbances") or 0) + 1
+    record["today"] = int(record.get("today") or 0) + 1
+
+    week = record.get("by_weekday") or [0] * 7
+    if len(week) != 7:
+        week = (week + [0] * 7)[:7]
+    if 0 <= weekday < 7:
+        week[weekday] = int(week[weekday] or 0) + 1
+    record["by_weekday"] = week
+
+    busiest = record.get("busiest") or {}
+    if record["today"] > int(busiest.get("count") or 0):
+        record["busiest"] = {"date": today, "count": record["today"]}
+    return record
+
+
+def record_said(record: dict, line: str) -> dict:
+    """Tally one line, by its own text."""
+    line = (line or "").strip()
+    if not line:
+        return record
+    said = record.get("said")
+    if not isinstance(said, dict):
+        said = {}
+    if line not in said and len(said) >= MEMORY_SAID_MAX:
+        return record
+    said[line] = int(said.get(line) or 0) + 1
+    record["said"] = said
+    return record
+
+
+def record_mood_time(record: dict, mood: str, seconds: float) -> dict:
+    """Add time spent in a mood. Whole seconds; fractions are not interesting."""
+    if mood not in MOOD_OPTIONS or seconds <= 0:
+        return record
+    moods = record.get("mood_seconds")
+    if not isinstance(moods, dict):
+        moods = {}
+    moods[mood] = int(moods.get(mood) or 0) + int(seconds)
+    record["mood_seconds"] = moods
+    return record
+
+
+def _days_between(start: str, end: str) -> int:
+    """Whole days from one ISO date to another, or 0 if either is unreadable."""
+    try:
+        y1, m1, d1 = (int(p) for p in start.split("-"))
+        y2, m2, d2 = (int(p) for p in end.split("-"))
+    except (ValueError, AttributeError):
+        return 0
+    return _ordinal(y2, m2, d2) - _ordinal(y1, m1, d1)
+
+
+def _ordinal(year: int, month: int, day: int) -> int:
+    """A day number for a civil date, counting from a fixed point.
+
+    The absolute value is not meaningful and is never used; only differences
+    between two of these are, which is all _days_between needs. Written out
+    rather than imported so const.py stays free of everything, which is what
+    lets the tests load it on a bare runner with no Home Assistant.
+
+    This is the usual civil-to-days algorithm: March is treated as the start of
+    the year so that the leap day lands at the end and needs no special case.
+    """
+    y = year - (1 if month <= 2 else 0)
+    era = (y if y >= 0 else y - 399) // 400
+    yoe = y - era * 400
+    doy = (153 * (month + (-3 if month > 2 else 9)) + 2) // 5 + day - 1
+    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    return era * 146097 + doe

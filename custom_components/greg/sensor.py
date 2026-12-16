@@ -102,6 +102,11 @@ class GregMoodSensor(_GregBase):
             # so the editor can say "50 built in, 3 of yours" without having to
             # ship all 250 built-in lines out to the browser to count them.
             "pool_sizes": self.coordinator.pool_sizes,
+            # What he remembers. Empty when he is not keeping records, so the
+            # panel can tell "nothing yet" from "not watching" without a second
+            # attribute to carry the switch.
+            "memory": self.coordinator.memory_summary,
+            "remembers": self.coordinator.remembers,
         }
 
 
